@@ -1,0 +1,70 @@
+--- a/cmake/dependencies/CMakeLists.txt
++++ b/cmake/dependencies/CMakeLists.txt
+@@ -101,12 +101,19 @@
+   set(protobuf_BUILD_SHARED_LIBS OFF)
+   set(protobuf_BUILD_EXPORT OFF)
+   set(protobuf_MSVC_STATIC_RUNTIME OFF)
++  # The protoc binary and its library (libprotoc) are only needed at build
++  # time, to generate C++ code. Do not install them: ament_vendor() adds
++  # opt/ortools_vendor/bin to PATH, which would shadow the system protoc for
++  # every other package. The protobuf runtime itself is still installed:
++  # OR-Tools CMake exports depend on protobuf::libprotobuf.
++  # See https://github.com/Fields2Cover/ortools_vendor/issues/5
+   FetchContent_Declare(
+     Protobuf
+     GIT_REPOSITORY "https://github.com/protocolbuffers/protobuf.git"
+     GIT_TAG "v25.3"
+     GIT_SUBMODULES ""
+-    PATCH_COMMAND git apply --ignore-whitespace "${CMAKE_CURRENT_LIST_DIR}/../../patches/protobuf-v25.3.patch")
++    PATCH_COMMAND git apply --ignore-whitespace "${CMAKE_CURRENT_LIST_DIR}/../../patches/protobuf-v25.3.patch" &&
++      git apply --ignore-whitespace "${CMAKE_CURRENT_LIST_DIR}/../../patches/protobuf-dont-install-protoc.patch")
+   FetchContent_MakeAvailable(Protobuf)
+   list(POP_BACK CMAKE_MESSAGE_INDENT)
+   message(CHECK_PASS "fetched")
+diff --git a/patches/protobuf-dont-install-protoc.patch b/patches/protobuf-dont-install-protoc.patch
+new file mode 100644
+index 0000000..7e713c8
+--- /dev/null
++++ b/patches/protobuf-dont-install-protoc.patch
+@@ -0,0 +1,41 @@
++--- a/cmake/install.cmake
+++++ b/cmake/install.cmake
++@@ -23,9 +23,9 @@
++                ${CMAKE_CURRENT_BINARY_DIR}/protobuf-lite.pc @ONLY)
++ 
++ set(_protobuf_libraries libprotobuf-lite libprotobuf)
++-if (protobuf_BUILD_LIBPROTOC)
++-    list(APPEND _protobuf_libraries libprotoc)
++-endif (protobuf_BUILD_LIBPROTOC)
+++# The libprotoc library is only used by the protoc binary, which is not
+++# installed (see below): skip it so that protobuf::libprotoc is not exported.
+++# See https://github.com/Fields2Cover/ortools_vendor/issues/5
++ 
++ foreach(_library ${_protobuf_libraries})
++   set_property(TARGET ${_library}
++@@ -46,25 +46,11 @@
++     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT ${_library})
++ endforeach()
++ 
++-if (protobuf_BUILD_PROTOC_BINARIES)
++-  install(TARGETS protoc EXPORT protobuf-targets
++-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT protoc
++-    BUNDLE DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT protoc)
++-  if (UNIX AND NOT APPLE)
++-    set_property(TARGET protoc
++-      PROPERTY INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
++-  elseif (APPLE)
++-    set_property(TARGET protoc
++-      PROPERTY INSTALL_RPATH "@loader_path/../lib")
++-  endif()
++-endif (protobuf_BUILD_PROTOC_BINARIES)
++-
++ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/protobuf.pc ${CMAKE_CURRENT_BINARY_DIR}/protobuf-lite.pc DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")
++ 
++ include(${protobuf_SOURCE_DIR}/src/file_lists.cmake)
++ set(protobuf_HEADERS
++   ${libprotobuf_hdrs}
++-  ${libprotoc_hdrs}
++   ${wkt_protos_files}
++   ${cpp_features_proto_proto_srcs}
++   ${descriptor_proto_proto_srcs}
